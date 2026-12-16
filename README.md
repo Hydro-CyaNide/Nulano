@@ -1,0 +1,2 @@
+# Naluno
+a minlogauxlang
