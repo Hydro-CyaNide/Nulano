@@ -1,2 +1,2 @@
-# Naluno
+# Nulano
 a minlogauxlang
