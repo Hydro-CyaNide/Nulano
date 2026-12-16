@@ -1,0 +1,122 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Nulano · Syntax parser</title><style>body{margin:5vh auto;max-width:820px;background:#f6f8f5;color:#143842;padding:0 5vw;font:17px/1.7 system-ui}small{color:#007767;letter-spacing:.13em}h1{margin:.3em 0}textarea,button,select{max-width:100%;padding:.5em;border:1px solid #8fb8af;background:white;color:inherit;font:inherit;border-radius:9px}textarea{width:100%;box-sizing:border-box;margin:12px 0}button{background:#00685f;color:white;cursor:pointer;padding:.4em 1.4em}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:16px/1.6 monospace;background:white;border-radius:12px;padding:1em}label{white-space:nowrap}summary{cursor:pointer}a{color:#00685f}</style><body><div class="top" style="display:flex;flex-wrap:wrap;gap:8px 18px;padding:14px 0;font:600 15px system-ui"><a href="index.html">Nulano</a><a href="Nulano-0.9.21-R1.html">Handbook</a><a href="Nulano-0.9.21-R1-Lexicon.html">Lexicon</a><a href="logic.html">The Logical Core</a><a href="Nulano-Syntax.html">Syntax</a><a href="Nulano-Semantics.html">Semantics</a><a lang="zh" href="../Nulano-Syntax.html">中文</a></div><small>NULANO　 /　 0.9.21</small><h1>Syntax parser</h1><p>Only syllables and structural markers are read. No dictionary is loaded. The second item appears outside the parentheses. The other items appear inside in order.</p><select aria-label="Choose an example" id=sample><option>ti mo tu?</option><option>mi li pipi.</option><option>pipi nusuko supi mi tefa lomi loni.</option><option>pini mapa pipi mate li.</option><option>sa maso pipu ka si maso pino ka sa teko si. sa pipo si.</option><option>pipi loke ka ti li ta.</option><option>mi pa li ta.</option><option>ka fifepifi fikilopa ku tete ka pifo fulilopa.</option></select><textarea id=entry aria-label="Enter Nulano" rows=3></textarea><button id=go>Parse</button> <pre aria-live=polite id=result></pre><details><summary>Show full JSON</summary><pre id=raw></pre></details><script>const M={},cache={};function load(n){if(cache[n])return cache[n].exports;let m=cache[n]={exports:{}};M[n](m,s=>load(s.split('/').pop()));return m.exports}
+M['syntax']=function(module,require){
+// Nulano 0.5 · no imports, lexicon or valency information.
+const Syntax=(()=>{
+const prefix=['ma','te','pi','lo','su'], join=['fa','fe','fi','fo','fu'],
+      mods=['pa','pu','po','pe','na','ne'], ctl=['ka','ku','ko','ke','ki','mu',...mods],
+      short=s=>s.length===2&&s!=='nu'&&![...prefix,...join,...ctl].includes(s);
+// second CV after nu: 17 short connectors, 10 paired codes, 10 row codes, 3 reserved
+const end=['ku','ki','pa','po','ne'],link=['ka','ke','pu','pe','na'];
+function spell(parts){
+ return parts.map((p,i)=>{
+   if(i===parts.length-1)return p;
+   if(p.startsWith('nu')){
+     let x=p.slice(2,4),k=end.indexOf(x);
+     if(k>=0&&p.length===4)return 'nu'+link[k];
+     if(prefix.includes(x)&&p.length===6)return 'nu'+join[prefix.indexOf(x)]+p.slice(4);
+     throw Error('扩展地址不合法')
+   }
+   return short(p)?'nu'+p:join[prefix.indexOf(p.slice(0,2))]+p.slice(2)
+ }).join('')
+}
+function scan(input){
+ let buf=input.toLowerCase().replace(/[.。?!？！]/g,'ko').replace(/[\s·-]/g,'');
+ let i=0, out=[];
+ const bad=m=>{throw Error('音节 '+(i/2+1)+' ⟡ '+m)};
+ function take(){
+   let x=buf.slice(i,i+2);
+   if(!/^[ptkmnslf][aeiou]$/.test(x))bad(x?'需要 CV，读到 '+x:'意外结束');
+   i+=2;return x
+ }
+ while(i<buf.length){
+   let start=i,s=take(), r=[];
+   if(ctl.includes(s)){
+     if(s==='ki')bad('孤立的 ki');
+     if(s==='ke'){
+       let name='';while((s=take())!=='ki')name+=s;
+       if(!name)bad('空专名');
+       out.push({name,form:'ke '+name+' ki'})
+     }else out.push(s);
+     continue
+   }
+   while(join.includes(s)||s==='nu'){
+     if(s==='nu'){let c=take();if(short(c))r.push(c);
+       else if(link.includes(c))r.push('nu'+end[link.indexOf(c)]);
+       else if(join.includes(c))r.push('nu'+prefix[join.indexOf(c)]+take());
+       else if(end.includes(c)||prefix.includes(c)){s='nu'+c+(prefix.includes(c)?take():'');break}
+       else bad('nu 后保留此音节')}
+     else r.push(prefix[join.indexOf(s)]+take());
+     s=take();
+   }
+   if(s.startsWith('nu'))r.push(s);
+   else if(prefix.includes(s))r.push(s+take());
+   else if(short(s))r.push(s);
+   else bad('连接形后缺末根');
+   out.push({r,form:buf.slice(start,i)})
+ }
+ return out
+}
+function parse(input){
+ let tokens=scan(input),i=0,forest=[];
+ function group(depth){
+   if(depth>250)throw Error('超过演示器嵌套上限');
+   let ops=[],a=[];
+   while(mods.includes(tokens[i]))ops.push(tokens[i++]);
+   while(i<tokens.length&&!['ko','ku','mu'].includes(tokens[i])){
+     let t=tokens[i++];
+     if(t==='ka'){
+       a.push(group(depth+1));
+       if(tokens[i]==='ku')i++;
+       else if(!depth&&tokens[i]==='mu')i++;
+     }else if(typeof t==='string')throw Error(t+' 必须置于本组的开头');
+     else a.push(t);
+   }
+   if(!a.length)throw Error('空句或空组');
+   if(!depth&&['ku','mu'].includes(tokens[i]))throw Error('多余的 '+tokens[i]);
+   return {ops,a}
+ }
+ while(i<tokens.length){forest.push(group(0));if(tokens[i]==='ko')i++}
+ if(!forest.length)throw Error('请输入一句话');
+ return forest
+}
+const write=t=>t.a?[...t.ops,...t.a.map(x=>x.a?'ka '+write(x)+' ku':x.form)].join(' '):t.form;
+const print=t=>t.a?t.ops.reduceRight((x,o)=>o+'['+x+']',t.a.length===1?'('+print(t.a[0])+')':print(t.a[1])+'('+[t.a[0],...t.a.slice(2)].map(print).join(', ')+')'):t.form;
+return {scan,parse,spell,write,print}
+})();
+if(typeof module!=='undefined') module.exports=Syntax;
+
+};
+
+const S=load('syntax')
+function parseOriginal(input,options={}){
+ let roots=S.scan(input).map(x=>x.r?x.r.join('+'):x.form||x)
+ let tree=S.parse(input),out={roots,tree,form:tree.map(S.print)}
+
+ return out
+}
+if(typeof module!=='undefined')module.exports={parse,S}
+
+const messages={"扩展地址不合法": "Invalid extended address", "音节": "syllable", "需要": "expected", "读到": "found", "意外结束": "Unexpected end", "孤立的": "Isolated", "空专名": "Empty name", "后保留此音节": "reserved syllable after", "连接形后缺末根": "Missing final root after linker", "超过演示器嵌套上限": "Nesting limit exceeded", "必须置于本组的开头": "must start this group", "空句或空组": "Empty sentence or group", "多余的": "Unexpected", "请输入一句话": "Enter a sentence"};
+function translateText(s){return String(s).replace(/[一-鿿]+/g,k=>' '+(messages[k]||k)+' ').replace(/，/g,', ').trim()}
+
+function parse(input,options={}){
+ try{let r=parseOriginal(input,options);if(r.error)r.error=translateText(r.error);return r}
+ catch(err){err.message=translateText(err.message);throw err}
+}
+
+const el=id=>document.getElementById(id)
+ function run(){
+ try{
+ let r=parse(el('entry').value,{strict:!!el('strict')?.checked,unit:!!el('unit')?.checked})
+ let lines=['Roots　'+r.roots.join('  '),'Syntax　'+r.form.join(' / ')]
+ if(r.error)lines.push('Semantics failed　'+r.error)
+ if(r.ir)lines.push('Expansion　'+r.full,...r.meaning.map((x,i)=>'Semantics ['+r.ir[i].t+']　'+x))
+ el('result').textContent=lines.join('\n\n')
+ el('raw').textContent=JSON.stringify(r,null,2)
+ }catch(e){el('result').textContent='Syntax failed　'+translateText(e.message);el('raw').textContent=''}
+ }
+ el('sample').onchange=()=>{el('entry').value=el('sample').value;if(el('unit'))el('unit').checked=el('entry').value.includes('fikilopa');run()}
+ el('go').onclick=run
+ if(el('unit'))el('unit').onchange=el('strict').onchange=run
+ el('sample').onchange()
+ </script></html>
